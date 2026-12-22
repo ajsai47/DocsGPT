@@ -2,7 +2,7 @@
 title: Settings Reference
 sidebarTitle: 📖 Settings Reference
 description: Every DocsGPT setting, grouped by domain, with its type, default and purpose.
-lastUpdated: 2026-12-16
+lastUpdated: 2026-12-22
 ---
 
 {/* GENERATED FILE. Do not edit by hand: run `python -m docsgpt.core.settings.reference --write`. */}
@@ -1088,6 +1088,36 @@ Type `int`, default unset.
 
 IVFFlat probes; unset derives sqrt(lists) from the index. Higher means better recall, more scan.
 
+### `PGVECTOR_HELPER_POOL_MAX_SIZE`
+
+Type `int`, default `4`, must be `>= 0`.
+
+Per-process connections of a second pool that lets one hybrid search run its reads side by side (the vector search beside the keyword ranking, the excerpt read beside the selection). A search that finds none free runs them one after another. With pooling on, the two pools of one process hold at most PGVECTOR_POOL_MAX_SIZE + PGVECTOR_HELPER_POOL_MAX_SIZE connections per vectors database (8 + 4 by default); with PGVECTOR_POOL_MAX_SIZE = 0 each store opens its own connection and no helper is used. 0 turns the side-by-side reads off.
+
+### `PGVECTOR_HELPER_POOL_MIN_SIZE`
+
+Type `int`, default unset, must be `>= 0`.
+
+Connections the helper pool keeps open. Unset: all of PGVECTOR_HELPER_POOL_MAX_SIZE in a process that serves searches (the API, opened at its first search), so concurrent searches find them ready, and none in a Celery worker, which opens them on demand.
+
+### `PGVECTOR_DENSE_SIDE_TABLE`
+
+Type `bool`, default `true`.
+
+Rank chunks inside a search's top documents through the half-precision copy of their vectors (documents_dense_v1), re-ranked exactly; false reads the full vectors as before. The copy is kept either way.
+
+### `PGVECTOR_SOURCE_INDEX_MIN_ROWS`
+
+Type `int`, default `0`, must be `>= 0`.
+
+Chunks from which a source gets its own HNSW index, built by the index-lexical sweep and dropped when the source falls under half of this. That source's vector search then becomes approximate nearest-neighbour search, faster on a large source but no longer exact. It needs the database's hnsw.iterative_scan = strict_order (or hnsw.ef_search at least 80); docsgpt doctor checks. 0 (the default) builds and drops none: a source searches exactly unless an index made earlier is still there, so to return to exact search after using it, drop the per-source indexes (documents_embedding_hnsw_src_&lt;hash>) first. Nothing is built while the table has an index over every source.
+
+### `PGVECTOR_SOURCE_INDEX_BUILD_MEMORY_MB`
+
+Type `int`, default `512`, must be `>= 0`.
+
+Most maintenance_work_mem, in MB, a per-source HNSW build asks for: what the source's rows need, up to this, never less than the server's own setting. 0 leaves the server's setting alone.
+
 ### `MILVUS_COLLECTION_NAME`
 
 Type `str`, default `docsgpt`.
@@ -1746,7 +1776,7 @@ Legacy AWS secret key from the retired SageMaker provider; deprecated fallback f
 
 ## Connectors
 
-Client credentials and callback URLs for Google Drive, Microsoft, Confluence, GitHub and MCP.
+Credentials and callback URLs for Google Drive, Microsoft, Confluence, GitHub and MCP; Linear's sync caps.
 
 ### `GOOGLE_CLIENT_ID`
 
@@ -1843,6 +1873,24 @@ GitHub App client secret.
 Type `str`, default unset.
 
 GitHub App URL name (github.com/apps/&lt;slug>), for the link where users choose repositories.
+
+### `LINEAR_MAX_ISSUES`
+
+Type `int`, default `500`, must be `>= 1`.
+
+Most issues one Linear source sync reads, across its picked teams and projects, most recently updated first.
+
+### `LINEAR_MAX_DOCUMENTS`
+
+Type `int`, default `100`, must be `>= 1`.
+
+Most project documents one Linear source sync reads, across its picked projects.
+
+### `LINEAR_MAX_COMMENTS`
+
+Type `int`, default `100`, must be `>= 1`.
+
+Most comments a Linear source sync reads for each issue.
 
 ### `MCP_OAUTH_REDIRECT_URI`
 
@@ -2114,7 +2162,7 @@ Browser origins every agent that restricts its origins accepts besides its own l
 
 Type `bool`, default `true`.
 
-Pre-fetch retrieval before the agent's first turn.
+Run the tool actions a prompt template names before the agent's first turn, so its tools variables render with their results. Does not affect document retrieval.
 
 ### `TOOL_RESULT_MAX_TOKENS`
 
@@ -2133,6 +2181,30 @@ Tool-call rounds one turn may run before the model must answer without tools. A 
 Type `int`, default `0`, must be `>= 0`.
 
 Wall-clock seconds an agent's tool loop may run before the model must answer without tools, counted from the turn's first model response (or from the resume after an approval). Checked between tool rounds, so a running tool is never cut. 0 sets no deadline. An agent's config.turn_deadline_seconds overrides this.
+
+### `RESEARCH_MAX_STEPS`
+
+Type `int`, default `6`, must be `>= 1`.
+
+Research steps a Research agent's plan may run for a complex question. Simple and moderate questions get a third and two thirds of it (2 and 4 at the default), at least 1.
+
+### `RESEARCH_MAX_STEP_ROUNDS`
+
+Type `int`, default `5`, must be `>= 1`.
+
+Tool-call rounds one Research agent step may run before it writes its findings.
+
+### `RESEARCH_TIMEOUT_SECONDS`
+
+Type `int`, default `300`, must be `>= 1`.
+
+Wall-clock seconds a Research agent's research may take. Checked before each step and each round, so a running call is never cut; past it the agent writes its report from what it found.
+
+### `RESEARCH_TOKEN_BUDGET`
+
+Type `int`, default `100000`, must be `>= 1`.
+
+Tokens a Research agent may use before its report (clarifying, planning and the research steps). Checked before each step and each round; past it the agent writes its report from what it found.
 
 ### `INTERNAL_SEARCH_TIMEOUT_SECONDS`
 
@@ -2217,6 +2289,18 @@ Seconds a script may compute, not counting the time its tool calls take.
 Type `int`, default `128`, must be `>= 16`.
 
 Memory one script's sandbox may use, in megabytes, tool results it holds included.
+
+### `API_TOOL_TIMEOUT_SECONDS`
+
+Type `float`, default `90`, must be `> 0`.
+
+Seconds an API Tool request may take, from the connect to the last byte of the response. A request past it fails with a timeout error.
+
+### `API_TOOL_MAX_RESPONSE_BYTES`
+
+Type `int`, default `8000000`, must be `> 0`.
+
+Largest response body the API Tool reads, in bytes, counted after decompression. A successful response over it fails the action with an error; an error response's body is cut at it.
 
 ### `ATTACHMENT_BUDGET_SHARE`
 
@@ -2343,6 +2427,42 @@ Cap on artifacts a user may own (0 disables).
 Type `int`, default `5368709120`.
 
 Cap on a user's total stored artifact bytes (0 disables).
+
+### `AGENT_IMPORT_MAX_BYTES`
+
+Type `int`, default `524288`, must be `>= 1`.
+
+Largest agent YAML file an import accepts, in bytes of UTF-8. Export refuses an agent whose file would be larger. Keep AGENT_IMPORT_MAX_REQUEST_BYTES at least twice this.
+
+### `AGENT_IMPORT_MAX_REQUEST_BYTES`
+
+Type `int`, default `2097152`, must be `>= 1`.
+
+Largest agent import request body, in bytes. The web app sends the YAML inside JSON with the resolution (ids, tool secrets, model keys), and JSON escaping can double a YAML file, so this is kept apart from AGENT_IMPORT_MAX_BYTES; a value below that counts as AGENT_IMPORT_MAX_BYTES.
+
+### `AGENT_IMPORT_MAX_REFERENCES`
+
+Type `int`, default `100`, must be `>= 1`.
+
+Most sources (Knowledge folders included), tools, models or workflow step prompts one agent file may list, each counted on its own. Export refuses an agent over it.
+
+### `AGENT_IMPORT_MAX_API_ACTIONS`
+
+Type `int`, default `100`, must be `>= 1`.
+
+Most actions one API tool in an agent file may carry. Import refuses the file when it would create that tool; export refuses an agent that has one.
+
+### `AGENT_IMPORT_MAX_WORKFLOW_NODES`
+
+Type `int`, default `200`, must be `>= 1`.
+
+Most workflow nodes an agent file may hold. Export refuses a workflow agent over it.
+
+### `AGENT_IMPORT_MAX_WORKFLOW_EDGES`
+
+Type `int`, default `400`, must be `>= 1`.
+
+Most workflow edges an agent file may hold. Export refuses a workflow agent over it.
 
 ### `DRAFTER_ENABLED`
 
@@ -2497,6 +2617,12 @@ Maximum spans recorded per trace; further spans are counted as dropped, not stor
 Type `int`, default `30`, must be `>= 1`.
 
 Days stored traces are kept before the cleanup task removes them.
+
+### `REQUEST_LOGS_RETENTION_DAYS`
+
+Type `int`, default `0`, must be `>= 0`.
+
+Days the request logs (the user_logs and stack_logs tables) are kept before the daily cleanup-request-logs task removes them. 0 keeps them forever. Request traces follow TRACES_RETENTION_DAYS; token usage and tool-call records are not affected.
 
 ### `TRACES_OTEL_EXPORT`
 
@@ -2833,7 +2959,7 @@ Default wall-clock cap (s) per exec call.
 
 Type `int`, default `1000`, must be `>= 1`.
 
-Longest wall-clock cap (s) the model may ask for on one run_code call, for long jobs such as video renders or OCR of many pages; a larger request is clamped to it. Never below SANDBOX_EXEC_TIMEOUT. On the Jupyter runner keep SANDBOX_KERNEL_IDLE_TIMEOUT above SANDBOX_MAX_TTL; a busy kernel is never culled.
+Longest wall-clock cap (s) the model may ask for on one run_code call, for long jobs such as video renders or OCR of many pages, and the longest Timeout a workflow Code node may set; a larger request is clamped to it. Never below SANDBOX_EXEC_TIMEOUT. On the Jupyter runner keep SANDBOX_KERNEL_IDLE_TIMEOUT above SANDBOX_MAX_TTL; a busy kernel is never culled.
 
 ### `SANDBOX_HTTP_TIMEOUT`
 
